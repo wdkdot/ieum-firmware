@@ -174,6 +174,12 @@ class GPS : private concurrency::OSThread
 #endif
 
     uint32_t fixHoldEnds = 0;
+#ifdef IEUM
+    uint32_t ieumPowerOnMs = 0;
+    uint32_t ieumFirstFixMs = 0;
+    uint8_t ieumFixPhase = 0;
+    bool ieumHolding = false;
+#endif
     uint32_t rx_gpio = 0;
     uint32_t tx_gpio = 0;
 
