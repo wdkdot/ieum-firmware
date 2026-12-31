@@ -921,6 +921,15 @@ void GPS::writePinEN(bool on)
 
     // Write and log
     enablePin->set(on);
+#ifdef IEUM
+    const uint32_t now = millis();
+    if (on) {
+        ieumPowerOnMs = now;
+        ieumHolding = false;
+    } else {
+        LOG_INFO("Ieum EN low on_ms=%u", now - ieumPowerOnMs);
+    }
+#endif
 #ifdef GPS_DEBUG
     LOG_DEBUG("Pin EN %s", on == HIGH ? "HI" : "LOW");
 #endif
@@ -1183,6 +1192,44 @@ int32_t GPS::runOnce()
         }
 
         // 2. Got a lock for the first time, or 3. Got a lock after turning back on
+#ifdef IEUM
+        if (!config.position.fixed_position && updateInterval > GPS_UPDATE_ALWAYS_ON_THRESHOLD_MS) {
+            // Report the first complete solution once. Keep listening only on periodic refresh cycles.
+            constexpr uint32_t refreshMs = 35000;
+            constexpr uint8_t refreshEvery = 4;
+            if (ieumHolding) {
+                if (!Throttle::isWithinTimespanMs(ieumFirstFixMs, refreshMs) || scheduling.searchedTooLong()) {
+                    ieumHolding = false;
+                    down();
+                }
+            } else {
+                // TinyGPS retains parsed fields across power cycles. Require new GGA and RMC data.
+                const uint32_t elapsed = millis() - ieumPowerOnMs;
+                const bool fresh = reader.altitude.age() < elapsed && reader.satellites.age() < elapsed &&
+                                   reader.date.age() < elapsed && reader.location.age() < elapsed;
+                if (fresh && lookForLocation()) {
+                    ieumFirstFixMs = millis();
+                    ieumHolding = ieumFixPhase == 0;
+                    ieumFixPhase = (ieumFixPhase + 1) % refreshEvery;
+                    LOG_INFO("Ieum first fix ms=%u sats=%u quality=%u hdop100=%u refresh=%u", ieumFirstFixMs - ieumPowerOnMs,
+                             p.sats_in_view, p.fix_quality, p.HDOP, ieumHolding);
+                    hasValidLocation = true;
+                    shouldPublish = true;
+                    publishUpdate();
+                    if (!ieumHolding)
+                        down();
+                } else if (scheduling.searchedTooLong()) {
+                    LOG_WARN("Ieum search timeout");
+                    hasValidLocation = false;
+                    p = meshtastic_Position_init_default;
+                    shouldPublish = true;
+                    publishUpdate();
+                    down();
+                }
+            }
+            return powerState == GPS_ACTIVE ? GPS_THREAD_INTERVAL : 5000;
+        }
+#endif
         bool gotLoc = lookForLocation();
         if (gotLoc) {
 #ifdef GPS_DEBUG
