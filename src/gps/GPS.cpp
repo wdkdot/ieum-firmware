@@ -495,6 +495,15 @@ bool GPS::setup()
 {
     if (!didSerialInit) {
         int msglen = 0;
+#ifdef IEUM
+        // The soldered ATGM336H uses the UART opened by attachSerial(). Let valid NMEA confirm connectivity.
+        static_assert(GPS_BAUDRATE == 9600, "Ieum requires the ATGM336H default baud rate");
+        gnssModel = GNSS_MODEL_ATGM336H;
+        LOG_INFO("Ieum fixed ATGM336H at 9600 baud");
+        // Silence unsolicited sentences before the existing CAS configuration enables RMC and GGA.
+        _serial_gps->write("$PCAS03,0,0,0,0,0,0,0,0,0,0,,,0,0*02\r\n");
+        delay(20);
+#else
         if (tx_gpio && gnssModel == GNSS_MODEL_UNKNOWN) {
             if (probeTries < GPS_PROBETRIES) {
                 gnssModel = probe(serialSpeeds[speedSelect]);
@@ -525,6 +534,7 @@ bool GPS::setup()
             return false;
         }
 
+#endif
         if (gnssModel == GNSS_MODEL_MTK) {
             /*
              * t-beam-s3-core uses the same L76K GNSS module as t-echo.
